@@ -1,6 +1,6 @@
 {
   "name": "dsh-skill-mcp-list",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "description": "DSH 插件：查询当前已安装的 Skill 与 MCP，展示详细信息，并支持一键启用 / 禁用。",
   "type": "module",
   "main": "./lib/index.mjs",
@@ -46,13 +46,14 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-client-ui-slots": "^0.2.0-rc.2",
-    "@deepseek-ai/dsh-sandbox": "^0.2.0-rc.2",
-    "@deepseek-ai/dsh-tools": "^0.2.0-rc.2",
+    "@deepseek-ai/dsh-client-ui-slots": "^0.4.0-rc.2",
+    "@deepseek-ai/dsh-sandbox": "^0.4.0-rc.2",
+    "@deepseek-ai/dsh-tools": "^0.4.0-rc.2",
     "react": "^18.2.0"
   },
   "license": "MIT",
   "engines": {
-    "node": ">=20"
+    "node": ">=20",
+    "dsh": "^0.4.0-rc.2"
   }
 }

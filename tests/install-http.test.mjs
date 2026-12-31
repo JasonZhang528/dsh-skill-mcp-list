@@ -13,13 +13,14 @@ const runtimeImport = (pkg) => import(pathToFileURL(join(RUNTIME, pkg, 'lib', 'i
 const RUNTIME_READY = existsSync(join(RUNTIME, '@deepseek-ai', 'cordis', 'lib', 'index.js'));
 const suite = RUNTIME_READY ? test : test.skip;
 
-let Context, ToolRuntime, SkillRegistry, plugin, root;
+let Context, ToolRuntime, NativeToolRegistry, SkillRegistry, plugin, root;
 let savedDshHome;
 
 before(async () => {
   if (!RUNTIME_READY) return;
   ({ Context } = await runtimeImport('@deepseek-ai/cordis'));
   ({ ToolRuntime } = await runtimeImport('@deepseek-ai/dsh-tools'));
+  ({ NativeToolRegistry } = await import(pathToFileURL(join(RUNTIME, '@deepseek-ai', 'dsh-tools', 'lib', 'pipeline.js')).href));
   ({ SkillRegistry } = await runtimeImport('@deepseek-ai/dsh-skill'));
   plugin = await import(pathToFileURL(join(import.meta.dirname, '..', 'lib', 'index.mjs')).href);
   root = await mkdtemp(join(tmpdir(), 'dsh-sml-http2-'));
@@ -52,13 +53,11 @@ async function mountHttp(options = {}) {
   ctx.provide('systemPrompt', {
     tools() {}, section() {}, context() {}, getSectionOrder: () => 0, getContextOrder: () => 0,
   });
-  const tools = new ToolRuntime(ctx, { mode: 'native' });
+  const tools = new ToolRuntime(ctx);
+  ctx.tools.setRoot(new NativeToolRegistry());
   const skills = new SkillRegistry(ctx, {});
   const routes = [];
   ctx.provide('webServer', { register(route) { routes.push(route); return () => {}; } });
-  if (options.withoutConnection !== true) {
-    ctx.provide('connection', { requestRejection: options.requestRejection ?? (() => undefined) });
-  }
   ctx.provide('loader', { entries: () => options.entries ?? [] });
   if (options.configEditor) ctx.provide('configEditor', options.configEditor);
   ctx.provide('profileContext', { dir: join(root, 'dsh-home', 'profiles', 'desktop'), patchPath: join(root, 'cordis.patch.yml') });
@@ -211,18 +210,10 @@ suite('POST configure_mcp 非法补丁在写盘前被拒', async () => {
   }
 });
 
-suite('信任栅栏仍然拦截新 action', async () => {
-  const app = await mountHttp({ requestRejection: () => 401 });
+suite('路由声明 auth: required（host-webserver 统一执行信任栅栏）', async () => {
+  const app = await mountHttp();
   try {
-    for (const body of [
-      { action: 'install_skill', spec: { name: 'x', description: 'd' } },
-      { action: 'configure_mcp', target: 'mcp-a', config: { toolCallTimeoutMs: 1 } },
-    ]) {
-      const res = makeRes();
-      await app.route.handler(makeReq('POST', '/api/skill-mcp-list', body), res);
-      assert.equal(res.statusCode, 401);
-      assert.equal(JSON.parse(res.body).error, 'unauthorized');
-    }
+    assert.equal(app.route.auth, 'required');
   } finally {
     await app.fiber.dispose();
   }

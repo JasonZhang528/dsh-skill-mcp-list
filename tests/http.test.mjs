@@ -17,12 +17,13 @@ const runtimeImport = (pkg) => import(pathToFileURL(join(RUNTIME, pkg, 'lib', 'i
 const RUNTIME_READY = existsSync(join(RUNTIME, '@deepseek-ai', 'cordis', 'lib', 'index.js'));
 const suite = RUNTIME_READY ? test : test.skip;
 
-let Context, ToolRuntime, SkillRegistry, plugin, root;
+let Context, ToolRuntime, NativeToolRegistry, SkillRegistry, plugin, root;
 
 before(async () => {
   if (!RUNTIME_READY) return;
   ({ Context } = await runtimeImport('@deepseek-ai/cordis'));
   ({ ToolRuntime } = await runtimeImport('@deepseek-ai/dsh-tools'));
+  ({ NativeToolRegistry } = await import(pathToFileURL(join(RUNTIME, '@deepseek-ai', 'dsh-tools', 'lib', 'pipeline.js')).href));
   ({ SkillRegistry } = await runtimeImport('@deepseek-ai/dsh-skill'));
   plugin = await import(pathToFileURL(join(import.meta.dirname, '..', 'lib', 'index.mjs')).href);
   root = await mkdtemp(join(tmpdir(), 'dsh-sml-http-'));
@@ -81,7 +82,8 @@ async function mountHttp(options = {}) {
   ctx.provide('systemPrompt', {
     tools() {}, section() {}, context() {}, getSectionOrder: () => 0, getContextOrder: () => 0,
   });
-  const tools = new ToolRuntime(ctx, { mode: 'native' });
+  const tools = new ToolRuntime(ctx);
+  ctx.tools.setRoot(new NativeToolRegistry());
   const skills = new SkillRegistry(ctx, {});
 
   const routes = [];
@@ -91,22 +93,12 @@ async function mountHttp(options = {}) {
       return () => {};
     },
   });
-  if (options.withoutConnection !== true) {
-    // requestRejection 缺失用于验证"有 connection 但没有栅栏能力"时的 fail-closed。
-    ctx.provide('connection', options.bareConnection === true
-      ? {}
-      : { requestRejection: options.requestRejection ?? (() => undefined) });
-  }
   ctx.provide('loader', { entries: () => options.entries ?? [] });
   if (options.sandboxPolicy) ctx.provide('sandboxPolicy', options.sandboxPolicy);
 
   const fiber = ctx.plugin(plugin);
   await fiber;
 
-  if (options.withoutConnection === true) {
-    assert.equal(routes.length, 0, '缺少 connection 时不得注册路由（fail-closed）');
-    return { ctx, tools, skills, fiber, route: null };
-  }
   assert.equal(routes.length, 1, '必须注册恰好一条 HTTP 路由');
   const route = routes[0];
   assert.equal(route.kind, 'exact');
@@ -133,41 +125,10 @@ suite('GET 返回快照', async () => {
   }
 });
 
-suite('信任栅栏：未通过时拒绝且不泄露数据', async () => {
-  for (const [rejection, label] of [[401, 'unauthorized'], [403, 'forbidden']]) {
-    const app = await mountHttp({ requestRejection: () => rejection });
-    try {
-      const res = makeRes();
-      await app.route.handler(makeReq('GET', '/api/skill-mcp-list'), res);
-      assert.equal(res.statusCode, rejection);
-      const payload = JSON.parse(res.body);
-      assert.equal(payload.ok, false);
-      assert.equal(payload.error, label);
-      assert.equal(payload.skills, undefined, '被拒绝时不得返回任何数据');
-    } finally {
-      await app.fiber.dispose();
-    }
-  }
-});
-
-suite('完全没有 connection 时不注册路由（fail-closed）', async () => {
-  // 路由依赖 connection 才能过信任栅栏；缺少它时宁可没有接口，也不暴露裸接口。
-  const app = await mountHttp({ withoutConnection: true });
+suite('路由声明 auth: required（host-webserver 统一执行信任栅栏）', async () => {
+  const app = await mountHttp();
   try {
-    assert.equal(app.route, null);
-  } finally {
-    await app.fiber.dispose();
-  }
-});
-
-suite('有 connection 但无栅栏能力时返回 503 而不是放行', async () => {
-  const app = await mountHttp({ bareConnection: true });
-  try {
-    const res = makeRes();
-    await app.route.handler(makeReq('GET', '/api/skill-mcp-list'), res);
-    assert.equal(res.statusCode, 503, '无栅栏必须返回 503');
-    assert.equal(JSON.parse(res.body).ok, false);
-    assert.equal(JSON.parse(res.body).skills, undefined, '被拒绝时不得泄露数据');
+    assert.equal(app.route.auth, 'required');
   } finally {
     await app.fiber.dispose();
   }

@@ -75,7 +75,9 @@ function readAsarHeader(fd) {
   const jsonLength = head.readUInt32LE(12);
   const jsonBuffer = Buffer.alloc(jsonLength);
   readSync(fd, jsonBuffer, 0, jsonLength, 16);
-  return { header: JSON.parse(jsonBuffer.toString('utf8')), base: 16 + jsonLength };
+  // asar 数据区按 4 字节对齐：0.4 目录表长度不总是 4 的倍数，须补齐到下一 4 字节边界。
+  const alignment = (4 - (jsonLength % 4)) % 4;
+  return { header: JSON.parse(jsonBuffer.toString('utf8')), base: 16 + jsonLength + alignment };
 }
 
 /**

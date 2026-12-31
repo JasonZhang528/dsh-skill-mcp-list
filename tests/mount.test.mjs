@@ -22,12 +22,13 @@ const runtimeImport = (pkg) => import(pathToFileURL(join(RUNTIME, pkg, 'lib', 'i
 const RUNTIME_READY = existsSync(join(RUNTIME, '@deepseek-ai', 'cordis', 'lib', 'index.js'));
 const suite = RUNTIME_READY ? test : test.skip;
 
-let Context, ToolRuntime, SkillRegistry, createScope, plugin, root;
+let Context, ToolRuntime, NativeToolRegistry, SkillRegistry, createScope, plugin, root;
 
 before(async () => {
   if (!RUNTIME_READY) return;
   ({ Context } = await runtimeImport('@deepseek-ai/cordis'));
   ({ ToolRuntime } = await runtimeImport('@deepseek-ai/dsh-tools'));
+  ({ NativeToolRegistry } = await import(pathToFileURL(join(RUNTIME, '@deepseek-ai', 'dsh-tools', 'lib', 'pipeline.js')).href));
   ({ SkillRegistry } = await runtimeImport('@deepseek-ai/dsh-skill'));
   ({ createScope } = await runtimeImport('@deepseek-ai/dsh-scope'));
   plugin = await import(pathToFileURL(join(import.meta.dirname, '..', 'lib', 'index.mjs')).href);
@@ -55,7 +56,8 @@ async function mount(options = {}) {
     getContextOrder: () => 0,
   });
   // ToolRuntime / SkillRegistry 都继承 Service，构造时已自行 provide，无需重复注册。
-  const tools = new ToolRuntime(ctx, { mode: 'native' });
+  const tools = new ToolRuntime(ctx);
+  ctx.tools.setRoot(new NativeToolRegistry());
   const skills = new SkillRegistry(ctx, {});
   ctx.provide('loader', {
     entries() {

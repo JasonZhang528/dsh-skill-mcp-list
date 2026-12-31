@@ -236,7 +236,7 @@ profile 的 `cordis.patch.yml` 是**补丁层**，语义由官方 `applyEntryPat
 |---|---|
 | **权限升级** | 所有写操作先经 `approveEscalation()` 申请 `danger-full-access`，与官方 `plugin_manager` 工具同一姿态；用户拒绝或审批通道不可用时**直接失败，绝不绕过** |
 | **凭据脱敏** | `env` / `headers` 的值一律不外传（只暴露键名）；URL 移除 userinfo、遮蔽敏感查询参数；命令行参数中的 Bearer 令牌与 `key=value` 形式凭据同样遮蔽 |
-| **信任栅栏** | HTTP 路由挂在 `/api` 下且为 exact，优先于官方在 `/api` prefix 上的栅栏，因此自行调用 `connection.requestRejection()` 执行同一套同源 + 浏览器认证校验；**拿不到栅栏服务时返回 503 而不是放行** |
+| **信任栅栏** | HTTP 路由通过 host-webserver 的 route `auth: 'required'`（`webserver/authorize`）执行宿主同源 + 浏览器认证校验；**拿不到授权服务时返回 503 而不是放行** |
 | **写入边界** | 只允许写入 `SKILL.md` 或以 `.md` 结尾的指令文件；目标路径来自注册表解析结果，不接受调用方任意指定 |
 | **请求体上限** | HTTP 请求体上限 256 KiB，超限拒绝，避免无界缓冲 |
 
